@@ -1,0 +1,6 @@
+{
+  "name": "GO-ANALYSIS",
+  "description": "Global AI financial intelligence, multi-asset market analysis, news, economic calendar, portfolio tracking, and simulated demo trading platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

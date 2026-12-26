@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-goanalys-34ac7eb3-317e-45bc-8463-77f515e3c601</string>
+    <string name="recaptcha_site_key" translatable="false">6Lf9kFEuAAAAAM67GzWEUPxCYvx0fNFjfZ7V9gaP</string>
+</resources>
