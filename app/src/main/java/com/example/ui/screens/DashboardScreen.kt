@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,13 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.DemoPosition
 import com.example.data.MarketAsset
@@ -71,10 +70,16 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     profile: UserProfile?,
+    marketAssets: List<MarketAsset>,
+    liveSymbols: Set<String>,
+    feedStatus: String,
+    isRefreshingFeed: Boolean,
     watchlist: List<WatchlistItem>,
     positions: List<DemoPosition>,
     savedPredictions: List<SavedPrediction>,
     onShowDisclosure: () -> Unit,
+    onRefreshFeed: () -> Unit,
+    onOpenCompare: () -> Unit,
     onOpenMarkets: () -> Unit,
     onOpenGoAi: () -> Unit,
     onOpenIntel: () -> Unit,
@@ -84,14 +89,15 @@ fun DashboardScreen(
 ) {
     val openPositions = positions.filter { it.status == "OPEN" }
     val virtualCash = profile?.virtualCash ?: 100000.0
+    val assetBySymbol = marketAssets.associateBy { it.symbol }
     val unrealizedPnl = openPositions.sumOf { pos ->
-        val market = MarketCatalog.findBySymbol(pos.symbol)?.price ?: pos.entryPrice
+        val market = assetBySymbol[pos.symbol]?.price ?: pos.entryPrice
         val diff = if (pos.side == "BUY") market - pos.entryPrice else pos.entryPrice - market
         diff * pos.quantity
     }
     val totalEquity = virtualCash + unrealizedPnl
     val savedSymbols = watchlist.map { it.symbol }.toSet()
-    val topMovers = MarketCatalog.assets.sortedByDescending { kotlin.math.abs(it.changePercent24h) }.take(5)
+    val topMovers = marketAssets.sortedByDescending { kotlin.math.abs(it.changePercent24h) }.take(5)
     val nextEvent = MarketCatalog.economicEvents.first()
     val breakingNews = MarketCatalog.news.first()
 
@@ -104,13 +110,53 @@ fun DashboardScreen(
             SimulationModeBanner(onInfoClick = onShowDisclosure)
         }
 
+        // Live feed bar + Compare shortcut
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = !isRefreshingFeed, onClick = onRefreshFeed),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(
+                            text = if (isRefreshingFeed) "SYNCING" else if (liveSymbols.isNotEmpty()) "${liveSymbols.size} LIVE" else "SNAPSHOT",
+                            color = if (liveSymbols.isNotEmpty()) LemonGreen else ElectricBlue,
+                        )
+                        Text(
+                            text = feedStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Button(
+                    onClick = onOpenCompare,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("dashboard_compare_button"),
+                ) {
+                    Text("Compare", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
         // Hero Institutional Command Banner
         item {
-            val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_hero_banner)
-            } else {
-                null
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -118,11 +164,9 @@ fun DashboardScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .clickable(onClick = onOpenPortfolio),
             ) {
-                AsyncImage(
-                    model = R.drawable.img_hero_banner,
+                Image(
+                    painter = painterResource(R.drawable.img_hero_banner),
                     contentDescription = "Global market intelligence overview",
-                    placeholder = previewPainter,
-                    error = previewPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -194,7 +238,7 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val highlights = listOf("SPX", "NDX", "EUR/USD", "XAU/USD", "BTC/USD", "FTSE")
-                    .mapNotNull { MarketCatalog.findBySymbol(it) }
+                    .mapNotNull { assetBySymbol[it] }
                 items(highlights, key = { it.symbol }) { asset ->
                     val up = asset.changePercent24h >= 0
                     Surface(
@@ -404,11 +448,12 @@ fun DashboardScreen(
                 )
             }
             items(watchlist.take(3), key = { "wl_${it.id}" }) { item ->
-                val asset = MarketCatalog.findBySymbol(item.symbol)
+                val asset = assetBySymbol[item.symbol]
                 if (asset != null) {
                     AssetRowCard(
                         asset = asset,
                         isWatchlisted = true,
+                        isLiveFeed = asset.symbol in liveSymbols,
                         onToggleWatchlist = { onToggleWatchlist(asset, true) },
                         onClick = { onAssetSelected(asset) },
                     )
@@ -420,7 +465,7 @@ fun DashboardScreen(
         item {
             SectionHeader(
                 title = "Top Market Movers",
-                subtitle = "24h indicative snapshot across global desks",
+                subtitle = "24h live FX/crypto & reference snapshots",
                 actionText = "Explore",
                 onActionClick = onOpenMarkets,
             )
@@ -429,6 +474,7 @@ fun DashboardScreen(
             AssetRowCard(
                 asset = asset,
                 isWatchlisted = asset.symbol in savedSymbols,
+                isLiveFeed = asset.symbol in liveSymbols,
                 onToggleWatchlist = { onToggleWatchlist(asset, asset.symbol in savedSymbols) },
                 onClick = { onAssetSelected(asset) },
             )

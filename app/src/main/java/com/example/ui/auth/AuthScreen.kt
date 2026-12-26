@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +62,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.components.GoAnalysisLogo
 import com.example.ui.theme.ElectricBlue
@@ -203,16 +202,19 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var credentialManager by remember(context) { mutableStateOf<CredentialManager?>(null) }
+    fun getOrCreateCredentialManager(): CredentialManager =
+        credentialManager ?: CredentialManager.create(context).also { credentialManager = it }
+
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         androidx.compose.runtime.withFrameNanos { }
-        kotlinx.coroutines.delay(350L)
+        kotlinx.coroutines.delay(1800L)
         attemptAutoSignIn(
             context = context,
-            credentialManager = credentialManager,
+            credentialManager = getOrCreateCredentialManager(),
             onAuthSuccess = onAuthSuccess,
             onUnauthenticated = {},
             scope = scope,
@@ -244,22 +246,15 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_hero_banner)
-            } else {
-                null
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(22.dp)),
             ) {
-                AsyncImage(
-                    model = R.drawable.img_hero_banner,
+                Image(
+                    painter = painterResource(R.drawable.img_hero_banner),
                     contentDescription = "GO-ANALYSIS global market intelligence visualization",
-                    placeholder = previewPainter,
-                    error = previewPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -356,7 +351,7 @@ fun AuthScreen(
                     isLoading = true
                     onGoogleSignInClicked(
                         context = context,
-                        credentialManager = credentialManager,
+                        credentialManager = getOrCreateCredentialManager(),
                         onAuthSuccess = {
                             isLoading = false
                             onAuthSuccess()

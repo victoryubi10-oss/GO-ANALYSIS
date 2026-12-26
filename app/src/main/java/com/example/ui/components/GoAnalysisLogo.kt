@@ -1,15 +1,16 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -84,68 +85,73 @@ fun GoAnalysisSymbol(
     val accentGreen = LemonGreen
     val outlineTone = MaterialTheme.colorScheme.onSurface
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = w * 0.13f
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.13f
 
-        // Interlocking "G" arc on left
-        drawArc(
-            brush = Brush.linearGradient(
+            val gBrush = Brush.linearGradient(
                 colors = listOf(accentBlue, Color(0xFF5A91FF)),
                 start = Offset(0f, h),
                 end = Offset(w * 0.6f, 0f),
-            ),
-            startAngle = 35f,
-            sweepAngle = 290f,
-            useCenter = false,
-            topLeft = Offset(w * 0.08f, h * 0.22f),
-            size = Size(w * 0.50f, h * 0.56f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-
-        // Interlocking "O" node ring on right
-        drawArc(
-            brush = Brush.linearGradient(
+            )
+            val oBrush = Brush.linearGradient(
                 colors = listOf(accentGreen, accentBlue),
                 start = Offset(w * 0.4f, h),
                 end = Offset(w * 0.95f, h * 0.15f),
-            ),
-            startAngle = 15f,
-            sweepAngle = 295f,
-            useCenter = false,
-            topLeft = Offset(w * 0.40f, h * 0.22f),
-            size = Size(w * 0.50f, h * 0.56f),
-            style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
-        )
+            )
+            val gStroke = Stroke(width = stroke, cap = StrokeCap.Round)
+            val oStroke = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round)
+            val trendPath = Path().apply {
+                moveTo(w * 0.18f, h * 0.64f)
+                lineTo(w * 0.36f, h * 0.48f)
+                lineTo(w * 0.54f, h * 0.53f)
+                lineTo(w * 0.88f, h * 0.14f)
+            }
+            val trendStroke = Stroke(width = w * 0.06f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val arrowPath = Path().apply {
+                moveTo(w * 0.72f, h * 0.16f)
+                lineTo(w * 0.89f, h * 0.12f)
+                lineTo(w * 0.87f, h * 0.29f)
+            }
+            val arrowStroke = Stroke(width = w * 0.065f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val arcTopLeftG = Offset(w * 0.08f, h * 0.22f)
+            val arcTopLeftO = Offset(w * 0.40f, h * 0.22f)
+            val arcSize = Size(w * 0.50f, h * 0.56f)
 
-        // Upward financial growth vector line piercing through the GO symbol
-        val trendPath = Path().apply {
-            moveTo(w * 0.18f, h * 0.64f)
-            lineTo(w * 0.36f, h * 0.48f)
-            lineTo(w * 0.54f, h * 0.53f)
-            lineTo(w * 0.88f, h * 0.14f)
-        }
-        drawPath(
-            path = trendPath,
-            color = outlineTone,
-            style = Stroke(width = w * 0.06f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-
-        // Arrowhead tip
-        val arrowPath = Path().apply {
-            moveTo(w * 0.72f, h * 0.16f)
-            lineTo(w * 0.89f, h * 0.12f)
-            lineTo(w * 0.87f, h * 0.29f)
-        }
-        drawPath(
-            path = arrowPath,
-            color = accentGreen,
-            style = Stroke(width = w * 0.065f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-
-        // Telemetry pivot dots
-        drawCircle(color = accentGreen, radius = w * 0.045f, center = Offset(w * 0.36f, h * 0.48f))
-        drawCircle(color = accentBlue, radius = w * 0.04f, center = Offset(w * 0.54f, h * 0.53f))
-    }
+            onDrawBehind {
+                drawArc(
+                    brush = gBrush,
+                    startAngle = 35f,
+                    sweepAngle = 290f,
+                    useCenter = false,
+                    topLeft = arcTopLeftG,
+                    size = arcSize,
+                    style = gStroke,
+                )
+                drawArc(
+                    brush = oBrush,
+                    startAngle = 15f,
+                    sweepAngle = 295f,
+                    useCenter = false,
+                    topLeft = arcTopLeftO,
+                    size = arcSize,
+                    style = oStroke,
+                )
+                drawPath(
+                    path = trendPath,
+                    color = outlineTone,
+                    style = trendStroke,
+                )
+                drawPath(
+                    path = arrowPath,
+                    color = accentGreen,
+                    style = arrowStroke,
+                )
+                drawCircle(color = accentGreen, radius = w * 0.045f, center = Offset(w * 0.36f, h * 0.48f))
+                drawCircle(color = accentBlue, radius = w * 0.04f, center = Offset(w * 0.54f, h * 0.53f))
+            }
+        },
+    )
 }

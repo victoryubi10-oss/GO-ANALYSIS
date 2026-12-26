@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -47,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,19 +60,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AssetCategory
 import com.example.data.MarketAsset
 import com.example.data.MarketCatalog
 import com.example.data.WatchlistItem
 import com.example.ui.components.AssetRowCard
+import com.example.ui.components.CandlestickChart
 import com.example.ui.components.MarketDetailChart
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatAssetPrice
@@ -82,7 +85,12 @@ import java.util.Locale
 
 @Composable
 fun MarketsScreen(
+    marketAssets: List<MarketAsset>,
+    liveSymbols: Set<String>,
+    isRefreshingFeed: Boolean,
     watchlist: List<WatchlistItem>,
+    onRefreshFeed: () -> Unit,
+    onOpenCompare: () -> Unit,
     onToggleWatchlist: (MarketAsset, Boolean) -> Unit,
     onSelectAsset: (MarketAsset) -> Unit,
 ) {
@@ -90,8 +98,8 @@ fun MarketsScreen(
     var selectedCategory by remember { mutableStateOf<AssetCategory?>(null) }
     val savedSymbols = watchlist.map { it.symbol }.toSet()
 
-    val filtered = remember(searchQuery, selectedCategory) {
-        MarketCatalog.assets.filter { asset ->
+    val filtered = remember(marketAssets, searchQuery, selectedCategory) {
+        marketAssets.filter { asset ->
             val matchesCat = selectedCategory == null || asset.category == selectedCategory
             val q = searchQuery.trim().lowercase(Locale.ROOT)
             val matchesQuery = q.isEmpty() ||
@@ -107,6 +115,41 @@ fun MarketsScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onRefreshFeed,
+                    enabled = !isRefreshingFeed,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("markets_refresh_button"),
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isRefreshingFeed) "Syncing..." else "Refresh (${liveSymbols.size} Live)")
+                }
+                Button(
+                    onClick = onOpenCompare,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("markets_compare_button"),
+                ) {
+                    Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Compare 2")
+                }
+            }
+        }
+
         item {
             OutlinedTextField(
                 value = searchQuery,
@@ -127,7 +170,7 @@ fun MarketsScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All (${MarketCatalog.assets.size})") },
+                        label = { Text("All (${marketAssets.size})") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = ElectricBlue,
                             selectedLabelColor = PureWhite,
@@ -189,6 +232,7 @@ fun MarketsScreen(
             AssetRowCard(
                 asset = asset,
                 isWatchlisted = asset.symbol in savedSymbols,
+                isLiveFeed = asset.symbol in liveSymbols,
                 onToggleWatchlist = { onToggleWatchlist(asset, asset.symbol in savedSymbols) },
                 onClick = { onSelectAsset(asset) },
             )
@@ -225,18 +269,15 @@ private fun PhysicalAssetHeroCard(
     title: String,
     subtitle: String,
 ) {
-    val previewPainter = if (LocalInspectionMode.current) painterResource(imageRes) else null
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(18.dp)),
     ) {
-        AsyncImage(
-            model = imageRes,
+        Image(
+            painter = painterResource(imageRes),
             contentDescription = title,
-            placeholder = previewPainter,
-            error = previewPainter,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
@@ -274,6 +315,7 @@ fun AssetDetailSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTimeframe by remember { mutableStateOf("4H") }
+    var chartMode by remember { mutableIntStateOf(0) } // 0 = Line, 1 = Candles
     var side by remember { mutableStateOf("BUY") }
     var orderType by remember { mutableStateOf("MARKET") }
     var quantityText by remember { mutableStateOf("1.0") }
@@ -340,7 +382,19 @@ fun AssetDetailSheet(
                 )
             }
 
-            // Multi-timeframe pills
+            // Chart mode + Multi-timeframe pills
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf("Line Trend", "Candlesticks").forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = chartMode == idx,
+                        onClick = { chartMode = idx },
+                        shape = SegmentedButtonDefaults.itemShape(idx, 2),
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(MarketCatalog.timeframes) { tf ->
                     FilterChip(
@@ -351,11 +405,18 @@ fun AssetDetailSheet(
                 }
             }
 
-            MarketDetailChart(
-                basePoints = asset.sparkline,
-                timeframe = selectedTimeframe,
-                isPositive = isPositive,
-            )
+            if (chartMode == 0) {
+                MarketDetailChart(
+                    basePoints = asset.sparkline,
+                    timeframe = selectedTimeframe,
+                    isPositive = isPositive,
+                )
+            } else {
+                CandlestickChart(
+                    basePoints = asset.sparkline,
+                    timeframe = selectedTimeframe,
+                )
+            }
 
             // Key Metrics Grid
             Row(

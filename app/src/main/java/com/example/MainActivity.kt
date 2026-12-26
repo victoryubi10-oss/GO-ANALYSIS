@@ -6,17 +6,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Dashboard
@@ -54,7 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -73,6 +74,7 @@ import com.example.ui.auth.signOutUser
 import com.example.ui.components.GoAnalysisLogo
 import com.example.ui.components.RiskDisclosureDialog
 import com.example.ui.screens.AiIntelligenceScreen
+import com.example.ui.screens.AssetCompareSheet
 import com.example.ui.screens.AssetDetailSheet
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.MarketsScreen
@@ -136,8 +138,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GoAnalysisAppShell(currentUserId: String) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val vm: GoAnalysisViewModel = viewModel(
         key = currentUserId,
@@ -165,6 +167,10 @@ private fun GoAnalysisAppShell(currentUserId: String) {
     val isChatStreaming by vm.isChatStreaming.collectAsStateWithLifecycle()
     val newsSummaries by vm.newsSummaries.collectAsStateWithLifecycle()
     val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
+    val marketAssets by vm.marketAssets.collectAsStateWithLifecycle()
+    val liveSymbols by vm.liveSymbols.collectAsStateWithLifecycle()
+    val feedStatus by vm.feedStatusMessage.collectAsStateWithLifecycle()
+    val isRefreshingFeed by vm.isRefreshingFeed.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val watchlist = (watchlistState as? UiState.Success)?.data.orEmpty()
@@ -177,7 +183,9 @@ private fun GoAnalysisAppShell(currentUserId: String) {
 
     var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
     var aiInitialTab by remember { mutableIntStateOf(0) }
+    var portfolioInitialTab by remember { mutableIntStateOf(0) }
     var selectedAssetDetail by remember { mutableStateOf<MarketAsset?>(null) }
+    var showCompareSheet by remember { mutableStateOf(false) }
     var showDisclosure by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -194,8 +202,16 @@ private fun GoAnalysisAppShell(currentUserId: String) {
     }
 
     GoAnalysisTheme(darkTheme = isDarkTheme) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 600.dp
+        var useNavRail by remember { mutableStateOf(false) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    val widthDp = with(density) { size.width.toDp() }
+                    val nextUseRail = widthDp >= 600.dp
+                    if (nextUseRail != useNavRail) useNavRail = nextUseRail
+                },
+        ) {
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -219,6 +235,19 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                                     tint = LemonGreen,
                                 )
                             }
+                            IconButton(
+                                onClick = {
+                                    portfolioInitialTab = 1
+                                    currentDestination = AppDestination.PORTFOLIO
+                                },
+                                modifier = Modifier.testTag("topbar_profile_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountCircle,
+                                    contentDescription = "Open Profile and Account",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -235,7 +264,10 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                                 val selected = currentDestination == dest
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { currentDestination = dest },
+                                    onClick = {
+                                        if (dest == AppDestination.PORTFOLIO) portfolioInitialTab = 0
+                                        currentDestination = dest
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -269,7 +301,10 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                                 val selected = currentDestination == dest
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { currentDestination = dest },
+                                    onClick = {
+                                        if (dest == AppDestination.PORTFOLIO) portfolioInitialTab = 0
+                                        currentDestination = dest
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -292,10 +327,16 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                         when (currentDestination) {
                             AppDestination.HOME -> DashboardScreen(
                                 profile = profile,
+                                marketAssets = marketAssets,
+                                liveSymbols = liveSymbols,
+                                feedStatus = feedStatus,
+                                isRefreshingFeed = isRefreshingFeed,
                                 watchlist = watchlist,
                                 positions = positions,
                                 savedPredictions = savedPredictions,
                                 onShowDisclosure = { showDisclosure = true },
+                                onRefreshFeed = { vm.refreshLiveQuotes(silent = false) },
+                                onOpenCompare = { showCompareSheet = true },
                                 onOpenMarkets = { currentDestination = AppDestination.MARKETS },
                                 onOpenGoAi = {
                                     aiInitialTab = 0
@@ -308,12 +349,18 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                             )
 
                             AppDestination.MARKETS -> MarketsScreen(
+                                marketAssets = marketAssets,
+                                liveSymbols = liveSymbols,
+                                isRefreshingFeed = isRefreshingFeed,
                                 watchlist = watchlist,
+                                onRefreshFeed = { vm.refreshLiveQuotes(silent = false) },
+                                onOpenCompare = { showCompareSheet = true },
                                 onToggleWatchlist = { asset, saved -> vm.toggleWatchlist(asset, saved) },
                                 onSelectAsset = { selectedAssetDetail = it },
                             )
 
                             AppDestination.GO_AI -> AiIntelligenceScreen(
+                                marketAssets = marketAssets,
                                 selectedSymbol = selectedSymbol,
                                 selectedTimeframe = selectedTimeframe,
                                 predictionState = predictionResult,
@@ -337,11 +384,15 @@ private fun GoAnalysisAppShell(currentUserId: String) {
 
                             AppDestination.PORTFOLIO -> PortfolioAndMoreScreen(
                                 profile = profile,
+                                marketAssets = marketAssets,
                                 positions = positions,
                                 platformConfig = platformConfig,
                                 auditLogs = auditLogs,
                                 isAdmin = vm.isCurrentUserAdmin,
                                 isDarkTheme = isDarkTheme,
+                                initialTab = portfolioInitialTab,
+                                fallbackDisplayName = Firebase.auth.currentUser?.displayName.orEmpty(),
+                                fallbackEmail = Firebase.auth.currentUser?.email.orEmpty(),
                                 onClosePosition = vm::closePosition,
                                 onSelectPlan = vm::updatePlanTier,
                                 onToggleTheme = vm::toggleThemePreference,
@@ -349,7 +400,7 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                                 onUpdateAdminConfig = vm::updateAdminConfig,
                                 onShowDisclosure = { showDisclosure = true },
                                 onSignOut = {
-                                    signOutUser(credentialManager, scope)
+                                    signOutUser(CredentialManager.create(context), scope)
                                 },
                             )
                         }
@@ -361,7 +412,23 @@ private fun GoAnalysisAppShell(currentUserId: String) {
                 RiskDisclosureDialog(onDismiss = { showDisclosure = false })
             }
 
-            val detailAsset = selectedAssetDetail
+            if (showCompareSheet) {
+                AssetCompareSheet(
+                    assets = marketAssets,
+                    onDismiss = { showCompareSheet = false },
+                    onAskGoAiCompare = { a, b ->
+                        aiInitialTab = 1
+                        currentDestination = AppDestination.GO_AI
+                        vm.sendGoAiMessage(
+                            "Compare ${a.symbol} (${a.name}, ${a.price}, 24h ${a.changePercent24h}%) vs ${b.symbol} (${b.name}, ${b.price}, 24h ${b.changePercent24h}%). Include valuation, risks, and suitability.",
+                        )
+                    },
+                )
+            }
+
+            val detailAsset = selectedAssetDetail?.let { current ->
+                marketAssets.firstOrNull { it.symbol == current.symbol } ?: current
+            }
             if (detailAsset != null) {
                 val isSaved = watchlist.any { it.symbol == detailAsset.symbol }
                 AssetDetailSheet(

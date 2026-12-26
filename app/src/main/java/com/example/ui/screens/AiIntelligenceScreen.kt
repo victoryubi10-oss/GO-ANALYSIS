@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +55,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.MarketAsset
 import com.example.data.MarketCatalog
@@ -78,6 +77,7 @@ import com.example.ui.theme.WarningAmber
 
 @Composable
 fun AiIntelligenceScreen(
+    marketAssets: List<MarketAsset>,
     selectedSymbol: String,
     selectedTimeframe: String,
     predictionState: UiState<MarketPredictionResult>?,
@@ -112,6 +112,7 @@ fun AiIntelligenceScreen(
 
         if (activeTab == 0) {
             PredictionEnginePane(
+                marketAssets = marketAssets,
                 selectedSymbol = selectedSymbol,
                 selectedTimeframe = selectedTimeframe,
                 predictionState = predictionState,
@@ -133,6 +134,7 @@ fun AiIntelligenceScreen(
 
 @Composable
 private fun PredictionEnginePane(
+    marketAssets: List<MarketAsset>,
     selectedSymbol: String,
     selectedTimeframe: String,
     predictionState: UiState<MarketPredictionResult>?,
@@ -142,8 +144,8 @@ private fun PredictionEnginePane(
     onRunPrediction: (MarketAsset, String) -> Unit,
     onSavePrediction: (MarketPredictionResult) -> Unit,
 ) {
-    val activeAsset = MarketCatalog.findBySymbol(selectedSymbol) ?: MarketCatalog.assets.first()
-    val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_go_ai_banner) else null
+    val activeAssets = marketAssets.ifEmpty { MarketCatalog.assets }
+    val activeAsset = activeAssets.firstOrNull { it.symbol == selectedSymbol } ?: activeAssets.first()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -157,11 +159,9 @@ private fun PredictionEnginePane(
                     .aspectRatio(2.2f)
                     .clip(RoundedCornerShape(18.dp)),
             ) {
-                AsyncImage(
-                    model = R.drawable.img_go_ai_banner,
+                Image(
+                    painter = painterResource(R.drawable.img_go_ai_banner),
                     contentDescription = "GO AI Prediction Engine visualization",
-                    placeholder = previewPainter,
-                    error = previewPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -200,7 +200,7 @@ private fun PredictionEnginePane(
             Text("Instrument", style = MaterialTheme.typography.titleSmall)
             Spacer(modifier = Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(MarketCatalog.assets, key = { it.symbol }) { asset ->
+                items(activeAssets, key = { it.symbol }) { asset ->
                     FilterChip(
                         selected = asset.symbol == activeAsset.symbol,
                         onClick = { onSelectSymbol(asset.symbol) },

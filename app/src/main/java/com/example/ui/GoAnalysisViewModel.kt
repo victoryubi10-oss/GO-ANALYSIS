@@ -10,6 +10,7 @@ import com.example.data.DemoPosition
 import com.example.data.EconomicEvent
 import com.example.data.FinancialNewsArticle
 import com.example.data.FirestoreRepository
+import com.example.data.LiveMarketRepository
 import com.example.data.MarketAsset
 import com.example.data.MarketCatalog
 import com.example.data.MarketPredictionResult
@@ -45,6 +46,7 @@ data class ChatMessage(
 class GoAnalysisViewModel(
     private val firestoreRepository: FirestoreRepository,
     private val aiRepository: AiRepository,
+    private val liveMarketRepository: LiveMarketRepository = LiveMarketRepository(),
 ) : ViewModel() {
 
     private fun <T> Flow<T>.asUiStateFlow(): StateFlow<UiState<T>> =
@@ -124,6 +126,19 @@ class GoAnalysisViewModel(
             return user?.email == "victoryubi10@gmail.com" && user.isEmailVerified
         }
 
+    // Live Market Feed State
+    private val _marketAssets = MutableStateFlow(MarketCatalog.assets)
+    val marketAssets: StateFlow<List<MarketAsset>> = _marketAssets.asStateFlow()
+
+    private val _liveSymbols = MutableStateFlow<Set<String>>(emptySet())
+    val liveSymbols: StateFlow<Set<String>> = _liveSymbols.asStateFlow()
+
+    private val _feedStatusMessage = MutableStateFlow("Reference snapshot ready")
+    val feedStatusMessage: StateFlow<String> = _feedStatusMessage.asStateFlow()
+
+    private val _isRefreshingFeed = MutableStateFlow(false)
+    val isRefreshingFeed: StateFlow<Boolean> = _isRefreshingFeed.asStateFlow()
+
     init {
         viewModelScope.launch {
             val user = Firebase.auth.currentUser
@@ -134,7 +149,37 @@ class GoAnalysisViewModel(
                 )
             }
         }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1500L)
+            refreshLiveQuotes(silent = true)
+        }
     }
+
+    fun refreshLiveQuotes(silent: Boolean = false) {
+        if (_isRefreshingFeed.value) return
+        _isRefreshingFeed.value = true
+        viewModelScope.launch {
+            try {
+                val snapshot = liveMarketRepository.fetchMergedSnapshot()
+                _marketAssets.value = snapshot.assets
+                _liveSymbols.value = snapshot.liveSymbols
+                _feedStatusMessage.value = snapshot.feedMessage
+                if (!silent) {
+                    _toastMessage.value = snapshot.feedMessage
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("GoAiVM", "Live feed refresh failed: ${e.message}")
+                if (!silent) _toastMessage.value = "Using reference snapshots"
+            } finally {
+                _isRefreshingFeed.value = false
+            }
+        }
+    }
+
+    fun findLiveAsset(symbol: String): MarketAsset? =
+        _marketAssets.value.firstOrNull { it.symbol == symbol }
 
     fun clearToast() {
         _toastMessage.value = null
@@ -194,7 +239,7 @@ class GoAnalysisViewModel(
 
     fun closePosition(position: DemoPosition) {
         viewModelScope.launch {
-            val liveAsset = MarketCatalog.findBySymbol(position.symbol)
+            val liveAsset = findLiveAsset(position.symbol)
             val closePrice = liveAsset?.price ?: position.entryPrice
             val currentCash = (profileState.value as? UiState.Success)?.data?.virtualCash ?: 100000.0
             firestoreRepository.closeDemoPosition(position, closePrice, currentCash)

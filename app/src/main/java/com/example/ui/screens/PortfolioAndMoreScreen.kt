@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +26,11 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,15 +49,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AuditLog
 import com.example.data.DemoPosition
-import com.example.data.MarketCatalog
+import com.example.data.MarketAsset
 import com.example.data.PlatformConfig
 import com.example.data.UserProfile
+import kotlin.math.pow
 import com.example.ui.components.AllocationDonutChart
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatAssetPrice
@@ -70,11 +75,15 @@ import com.example.ui.theme.WarningAmber
 @Composable
 fun PortfolioAndMoreScreen(
     profile: UserProfile?,
+    marketAssets: List<MarketAsset>,
     positions: List<DemoPosition>,
     platformConfig: PlatformConfig?,
     auditLogs: List<AuditLog>,
     isAdmin: Boolean,
     isDarkTheme: Boolean,
+    initialTab: Int = 0,
+    fallbackDisplayName: String = "GO Investor",
+    fallbackEmail: String = "",
     onClosePosition: (DemoPosition) -> Unit,
     onSelectPlan: (String) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
@@ -83,7 +92,7 @@ fun PortfolioAndMoreScreen(
     onShowDisclosure: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    var activeTab by remember { mutableIntStateOf(0) }
+    var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SingleChoiceSegmentedButtonRow(
@@ -91,7 +100,7 @@ fun PortfolioAndMoreScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            listOf("Portfolio", "Plans & Admin").forEachIndexed { idx, label ->
+            listOf("Portfolio", "Profile & Plans").forEachIndexed { idx, label ->
                 SegmentedButton(
                     selected = activeTab == idx,
                     onClick = { activeTab = idx },
@@ -105,6 +114,7 @@ fun PortfolioAndMoreScreen(
         if (activeTab == 0) {
             PortfolioPane(
                 profile = profile,
+                marketAssets = marketAssets,
                 positions = positions,
                 onClosePosition = onClosePosition,
             )
@@ -115,6 +125,8 @@ fun PortfolioAndMoreScreen(
                 auditLogs = auditLogs,
                 isAdmin = isAdmin,
                 isDarkTheme = isDarkTheme,
+                fallbackDisplayName = fallbackDisplayName,
+                fallbackEmail = fallbackEmail,
                 onSelectPlan = onSelectPlan,
                 onToggleTheme = onToggleTheme,
                 onToggleTwoFactor = onToggleTwoFactor,
@@ -129,19 +141,28 @@ fun PortfolioAndMoreScreen(
 @Composable
 private fun PortfolioPane(
     profile: UserProfile?,
+    marketAssets: List<MarketAsset>,
     positions: List<DemoPosition>,
     onClosePosition: (DemoPosition) -> Unit,
 ) {
+    val context = LocalContext.current
+    val assetBySymbol = remember(marketAssets) { marketAssets.associateBy { it.symbol } }
     val openPositions = positions.filter { it.status == "OPEN" || it.status == "PENDING" }
     val closedPositions = positions.filter { it.status == "CLOSED" }
     val virtualCash = profile?.virtualCash ?: 100000.0
     val unrealizedPnl = openPositions.filter { it.status == "OPEN" }.sumOf { pos ->
-        val market = MarketCatalog.findBySymbol(pos.symbol)?.price ?: pos.entryPrice
+        val market = assetBySymbol[pos.symbol]?.price ?: pos.entryPrice
         val diff = if (pos.side == "BUY") market - pos.entryPrice else pos.entryPrice - market
         diff * pos.quantity
     }
     val realizedPnl = closedPositions.sumOf { it.realizedPnl ?: 0.0 }
     val totalEquity = virtualCash + unrealizedPnl
+
+    // Compound Return Estimator state
+    var principalText by remember { mutableStateOf("10000") }
+    var monthlyText by remember { mutableStateOf("500") }
+    var rateText by remember { mutableStateOf("8.5") }
+    var yearsText by remember { mutableStateOf("10") }
 
     val slices = remember(positions, virtualCash) {
         val grouped = openPositions.groupBy { it.category }.mapValues { (_, list) ->
@@ -230,6 +251,137 @@ private fun PortfolioPane(
             }
         }
 
+        // Export / Share Report button (zero-permission ACTION_SEND)
+        item {
+            OutlinedButton(
+                onClick = {
+                    val report = buildString {
+                        appendLine("GO-ANALYSIS Portfolio Report (Paper Demo Simulation)")
+                        appendLine("Account Tier: ${profile?.planTier ?: "FREE"}")
+                        appendLine("Total Simulated Equity: ${formatUsd(totalEquity)}")
+                        appendLine("Available Virtual Cash: ${formatUsd(virtualCash)}")
+                        appendLine("Unrealized Open P&L: ${formatUsd(unrealizedPnl)}")
+                        appendLine("Realized Closed P&L: ${formatUsd(realizedPnl)}")
+                        appendLine("Active Positions: ${openPositions.size}")
+                        openPositions.take(10).forEach { pos ->
+                            appendLine("- ${pos.side} ${pos.quantity} ${pos.symbol} @ ${formatAssetPrice(pos.entryPrice)}")
+                        }
+                        appendLine()
+                        appendLine("Note: Simulated paper analytics only. Not financial advice.")
+                    }
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "GO-ANALYSIS Portfolio Report")
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(shareIntent, "Share Portfolio Report")) }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("share_portfolio_report_button"),
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Export / Share Portfolio Report")
+            }
+        }
+
+        // Compound Return Estimator
+        item {
+            val principal = (principalText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val monthly = (monthlyText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val annualRate = (rateText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 50.0) / 100.0
+            val years = (yearsText.toIntOrNull() ?: 1).coerceIn(1, 50)
+            val rMonthly = annualRate / 12.0
+            val months = years * 12
+            val futureVal = if (rMonthly > 0.0) {
+                principal * (1 + rMonthly).pow(months) + monthly * (((1 + rMonthly).pow(months) - 1) / rMonthly)
+            } else {
+                principal + monthly * months
+            }
+            val totalContrib = principal + monthly * months
+            val estGain = (futureVal - totalContrib).coerceAtLeast(0.0)
+            val contribRatio = if (futureVal > 0.0) (totalContrib / futureVal).toFloat().coerceIn(0f, 1f) else 1f
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Return Estimator", style = MaterialTheme.typography.titleMedium)
+                        StatusPill(text = "ILLUSTRATIVE", color = ElectricBlue)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = principalText,
+                            onValueChange = { principalText = it },
+                            label = { Text("Start $") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = monthlyText,
+                            onValueChange = { monthlyText = it },
+                            label = { Text("Monthly $") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = rateText,
+                            onValueChange = { rateText = it },
+                            label = { Text("Est. % / yr") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = yearsText,
+                            onValueChange = { yearsText = it },
+                            label = { Text("Years") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { contribRatio },
+                        color = ElectricBlue,
+                        trackColor = LemonGreen,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(99.dp)),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text("Projected Value", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatUsd(futureVal), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LemonGreen)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Est. Growth", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("+${formatUsd(estGain)}", style = MaterialTheme.typography.labelMedium, color = LemonGreen)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
                 text = "Open & Pending Positions (${openPositions.size})",
@@ -254,7 +406,7 @@ private fun PortfolioPane(
             }
         } else {
             items(openPositions, key = { it.id }) { pos ->
-                val market = MarketCatalog.findBySymbol(pos.symbol)?.price ?: pos.entryPrice
+                val market = assetBySymbol[pos.symbol]?.price ?: pos.entryPrice
                 val pnl = (if (pos.side == "BUY") market - pos.entryPrice else pos.entryPrice - market) * pos.quantity
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -353,6 +505,8 @@ private fun AccountAndAdminPane(
     auditLogs: List<AuditLog>,
     isAdmin: Boolean,
     isDarkTheme: Boolean,
+    fallbackDisplayName: String,
+    fallbackEmail: String,
     onSelectPlan: (String) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
     onToggleTwoFactor: (Boolean) -> Unit,
@@ -363,6 +517,9 @@ private fun AccountAndAdminPane(
     val proPrice = platformConfig?.proMonthlyUsd ?: 29.0
     val premiumPrice = platformConfig?.premiumMonthlyUsd ?: 79.0
     val currentTier = profile?.planTier ?: "FREE"
+    val shownName = profile?.displayName?.takeIf { it.isNotBlank() } ?: fallbackDisplayName.ifBlank { "GO Investor" }
+    val shownEmail = profile?.email?.takeIf { it.isNotBlank() } ?: fallbackEmail
+    val initialChar = shownName.firstOrNull()?.uppercase() ?: "G"
 
     var proInput by remember(proPrice) { mutableStateOf(proPrice.toString()) }
     var premiumInput by remember(premiumPrice) { mutableStateOf(premiumPrice.toString()) }
@@ -378,24 +535,40 @@ private fun AccountAndAdminPane(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_header_card"),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ElectricBlue),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = initialChar,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = PureWhite,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = profile?.displayName ?: "GO Investor",
+                                text = shownName,
                                 style = MaterialTheme.typography.titleLarge,
                             )
                             Text(
-                                text = profile?.email.orEmpty(),
+                                text = shownEmail.ifBlank { "Google Account Connected" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -411,6 +584,9 @@ private fun AccountAndAdminPane(
                             text = if (profile?.twoFactorEnabled == true) "2FA ON" else "2FA OFF",
                             color = if (profile?.twoFactorEnabled == true) LemonGreen else WarningAmber,
                         )
+                        if (isAdmin) {
+                            StatusPill(text = "ADMIN", color = ElectricBlue)
+                        }
                     }
                 }
             }

@@ -92,8 +92,13 @@ fun GoAnalysisTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !darkTheme
-                controller.isAppearanceLightNavigationBars = !darkTheme
+                val wantLightBars = !darkTheme
+                if (controller.isAppearanceLightStatusBars != wantLightBars) {
+                    controller.isAppearanceLightStatusBars = wantLightBars
+                }
+                if (controller.isAppearanceLightNavigationBars != wantLightBars) {
+                    controller.isAppearanceLightNavigationBars = wantLightBars
+                }
             }
         }
     }
